@@ -16,7 +16,9 @@ def types(db=Depends(get_db)):
 
 @router.get("/balances", response_model=list[BalanceOut])
 def balances(ctx: TenantContext = Depends(get_context), db=Depends(get_db)):
-    return svc.get_balances(db, ctx)
+    rows = svc.get_balances(db, ctx)
+    db.commit()
+    return rows
 
 
 @router.get("/requests", response_model=list[LeaveOut])

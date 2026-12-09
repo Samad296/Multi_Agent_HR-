@@ -49,20 +49,58 @@ def _get_request(db, request_id, for_update: bool = False) -> LeaveRequest:
     return req
 
 
-def _get_balance(db, user_id, leave_type_id, for_update: bool = False) -> LeaveBalance:
+def _get_balance(db, user_id, leave_type_id, ctx, for_update: bool = False) -> LeaveBalance:
     q = select(LeaveBalance).where(
         LeaveBalance.user_id == user_id, LeaveBalance.leave_type_id == leave_type_id
     )
     if for_update:
         q = q.with_for_update()
     bal = db.scalar(q)
-    if bal is None:
-        raise NotFound("No leave balance is set up for this leave type")
+    if bal is not None:
+        return bal
+
+    user = db.scalar(
+        select(User)
+        .where(User.id == user_id, User.tenant_id == ctx.tenant_id)
+        .with_for_update()
+    )
+    if user is None:
+        raise NotFound("Employee not found")
+
+    bal = db.scalar(q)
+    if bal is not None:
+        return bal
+
+    leave_type = db.scalar(
+        select(LeaveType).where(
+            LeaveType.id == leave_type_id,
+            LeaveType.tenant_id == ctx.tenant_id,
+        )
+    )
+    if leave_type is None:
+        raise NotFound("Leave type not found")
+
+    bal = LeaveBalance(
+        tenant_id=ctx.tenant_id,
+        user_id=user_id,
+        leave_type_id=leave_type_id,
+        remaining_days=leave_type.days_per_year,
+    )
+    db.add(bal)
+    db.flush()
+    audit_service.log(
+        db, ctx, "leave.balance.initialized",
+        {
+            "user_id": str(user_id),
+            "leave_type_id": str(leave_type_id),
+            "remaining_days": leave_type.days_per_year,
+        },
+    )
     return bal
 
 
-def _refund(db, req: LeaveRequest) -> None:
-    bal = _get_balance(db, req.user_id, req.leave_type_id, for_update=True)
+def _refund(db, req: LeaveRequest, ctx) -> None:
+    bal = _get_balance(db, req.user_id, req.leave_type_id, ctx, for_update=True)
     bal.remaining_days += working_days(req.start_date, req.end_date)
 
 
@@ -73,10 +111,16 @@ def list_types(db) -> list[LeaveType]:
 
 
 def get_balances(db, ctx) -> list[dict]:
+    for leave_type in list_types(db):
+        _get_balance(db, ctx.user_id, leave_type.id, ctx)
+
     rows = db.execute(
         select(LeaveType.name, LeaveBalance.remaining_days, LeaveBalance.leave_type_id)
         .join(LeaveType, LeaveType.id == LeaveBalance.leave_type_id)
-        .where(LeaveBalance.user_id == ctx.user_id)
+        .where(
+            LeaveBalance.tenant_id == ctx.tenant_id,
+            LeaveBalance.user_id == ctx.user_id,
+        )
         .order_by(LeaveType.name)
     )
     return [
@@ -307,7 +351,7 @@ def preview_submit(db, ctx, leave_type_id, start: date, end: date, lock: bool = 
     if days == 0:
         raise LeaveError("Those dates contain no working days")
 
-    bal = _get_balance(db, ctx.user_id, leave_type_id, for_update=lock)
+    bal = _get_balance(db, ctx.user_id, leave_type_id, ctx, for_update=lock)
     if days > bal.remaining_days:
         raise Conflict(f"Not enough balance: you need {days} days but have {bal.remaining_days}")
 
@@ -328,7 +372,7 @@ def preview_submit(db, ctx, leave_type_id, start: date, end: date, lock: bool = 
 def submit_request(db, ctx, leave_type_id, start: date, end: date, reason: str | None = None) -> LeaveRequest:
     preview_submit(db, ctx, leave_type_id, start, end, lock=True)   # re-checked under a row lock
     days = working_days(start, end)
-    bal = _get_balance(db, ctx.user_id, leave_type_id, for_update=True)
+    bal = _get_balance(db, ctx.user_id, leave_type_id, ctx, for_update=True)
     bal.remaining_days -= days                                      # days are reserved at submit
 
     req = LeaveRequest(
@@ -353,7 +397,7 @@ def cancel_request(db, ctx, request_id) -> LeaveRequest:
     if req.status not in ACTIVE_STATUSES:
         raise Conflict(f"Request is already {req.status}")
     req.status = "cancelled"
-    _refund(db, req)
+    _refund(db, req, ctx)
     audit_service.log(db, ctx, "leave.cancelled", {"request_id": str(req.id)})
     return req
 
@@ -403,6 +447,6 @@ def decide_request(
     req.decision_reason = reason.strip() if reason else None
     req.decided_at = datetime.now(timezone.utc)
     if not approve:
-        _refund(db, req)
+        _refund(db, req, ctx)
     audit_service.log(db, ctx, f"leave.{req.status}", {"request_id": str(req.id), "via": via})
     return req

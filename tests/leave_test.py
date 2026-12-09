@@ -127,6 +127,25 @@ def test_submit_deducts_balance(org):
     assert balance(emp) == 7
 
 
+def test_balance_lookup_creates_missing_record_from_leave_type(org):
+    emp, _, lt = org
+
+    def remove_balance(db):
+        row = db.scalar(
+            select(LeaveBalance).where(
+                LeaveBalance.user_id == emp.user_id,
+                LeaveBalance.leave_type_id == lt,
+            )
+        )
+        db.delete(row)
+
+    run(emp, remove_balance)
+    rows = run(emp, lambda db: svc.get_balances(db, emp))
+
+    assert rows == [{"leave_type": "Annual", "remaining_days": 10, "leave_type_id": str(lt)}]
+    assert balance(emp) == 10
+
+
 def test_insufficient_balance_rejected(org):
     emp, _, lt = org
     mon = next_monday()
