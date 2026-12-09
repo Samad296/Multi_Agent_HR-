@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from sqlalchemy import func, or_, select
 
-from app.db.models import LeaveBalance, LeaveRequest, LeaveType, User
+from app.db.models import LeaveBalance, LeaveRequest, LeaveType, Tenant, User
 from app.services import audit_service
 
 APPROVER_ROLES = {"manager", "hr_admin"}
@@ -14,19 +14,19 @@ ACTIVE_STATUSES = ("pending", "approved")
 # ---------- errors (messages are written by us and safe to show to users) ----------
 
 class LeaveError(Exception):
-    pass
+    status_code = 400
 
 
 class NotFound(LeaveError):
-    pass
+    status_code = 404
 
 
 class Forbidden(LeaveError):
-    pass
+    status_code = 403
 
 
 class Conflict(LeaveError):
-    pass
+    status_code = 409
 
 
 # ---------- helpers ----------
@@ -83,6 +83,205 @@ def get_balances(db, ctx) -> list[dict]:
         {"leave_type": name, "remaining_days": days, "leave_type_id": str(lt_id)}
         for name, days, lt_id in rows
     ]
+
+
+def get_hr_setup(db, ctx) -> dict:
+    _require_hr_admin(ctx)
+    users = db.scalars(
+        select(User).where(User.tenant_id == ctx.tenant_id).order_by(User.email)
+    ).all()
+    types = list_types(db)
+    balances = db.execute(
+        select(LeaveBalance.user_id, LeaveBalance.leave_type_id, LeaveBalance.remaining_days)
+        .where(LeaveBalance.tenant_id == ctx.tenant_id)
+        .order_by(LeaveBalance.user_id, LeaveBalance.leave_type_id)
+    )
+    return {
+        "employees": [
+            {"id": str(user.id), "name": user.full_name or user.email, "email": user.email}
+            for user in users
+        ],
+        "leave_types": [
+            {"id": str(leave_type.id), "name": leave_type.name,
+             "days_per_year": leave_type.days_per_year}
+            for leave_type in types
+        ],
+        "balances": [
+            {"user_id": str(user_id), "leave_type_id": str(leave_type_id),
+             "remaining_days": remaining_days}
+            for user_id, leave_type_id, remaining_days in balances
+        ],
+    }
+
+
+def _require_hr_admin(ctx) -> None:
+    if ctx.role != "hr_admin":
+        raise Forbidden("Only HR admins can manage leave setup")
+
+
+def _lock_tenant(db, tenant_id) -> None:
+    tenant_exists = db.scalar(
+        select(Tenant.id).where(Tenant.id == tenant_id).with_for_update()
+    )
+    if tenant_exists is None:
+        raise NotFound("Company not found")
+
+
+def create_leave_type(db, ctx, name: str, days_per_year: int) -> dict:
+    _require_hr_admin(ctx)
+    name = name.strip()
+    if not name:
+        raise LeaveError("Leave type name cannot be blank")
+    if days_per_year < 0:
+        raise LeaveError("Annual days cannot be negative")
+
+    _lock_tenant(db, ctx.tenant_id)
+    duplicate = db.scalar(
+        select(LeaveType.id).where(
+            LeaveType.tenant_id == ctx.tenant_id,
+            func.lower(LeaveType.name) == name.lower(),
+        )
+    )
+    if duplicate is not None:
+        raise Conflict("A leave type with that name already exists")
+
+    leave_type = LeaveType(
+        tenant_id=ctx.tenant_id,
+        name=name,
+        days_per_year=days_per_year,
+    )
+    db.add(leave_type)
+    db.flush()
+
+    user_ids = db.scalars(
+        select(User.id).where(User.tenant_id == ctx.tenant_id)
+    ).all()
+    for user_id in user_ids:
+        db.add(
+            LeaveBalance(
+                tenant_id=ctx.tenant_id,
+                user_id=user_id,
+                leave_type_id=leave_type.id,
+                remaining_days=days_per_year,
+            )
+        )
+
+    audit_service.log(
+        db, ctx, "leave.type.created",
+        {"leave_type_id": str(leave_type.id), "name": name, "days_per_year": days_per_year},
+    )
+    return {
+        "id": str(leave_type.id),
+        "name": leave_type.name,
+        "days_per_year": leave_type.days_per_year,
+    }
+
+
+def update_leave_type(db, ctx, leave_type_id, name: str, days_per_year: int) -> dict:
+    _require_hr_admin(ctx)
+    name = name.strip()
+    if not name:
+        raise LeaveError("Leave type name cannot be blank")
+    if days_per_year < 0:
+        raise LeaveError("Annual days cannot be negative")
+
+    _lock_tenant(db, ctx.tenant_id)
+    leave_type = db.scalar(
+        select(LeaveType)
+        .where(
+            LeaveType.id == leave_type_id,
+            LeaveType.tenant_id == ctx.tenant_id,
+        )
+        .with_for_update()
+    )
+    if leave_type is None:
+        raise NotFound("Leave type not found")
+
+    duplicate = db.scalar(
+        select(LeaveType.id).where(
+            LeaveType.tenant_id == ctx.tenant_id,
+            LeaveType.id != leave_type.id,
+            func.lower(LeaveType.name) == name.lower(),
+        )
+    )
+    if duplicate is not None:
+        raise Conflict("A leave type with that name already exists")
+
+    previous = {"name": leave_type.name, "days_per_year": leave_type.days_per_year}
+    leave_type.name = name
+    leave_type.days_per_year = days_per_year
+    audit_service.log(
+        db, ctx, "leave.type.updated",
+        {
+            "leave_type_id": str(leave_type.id),
+            "previous": previous,
+            "name": name,
+            "days_per_year": days_per_year,
+        },
+    )
+    return {
+        "id": str(leave_type.id),
+        "name": leave_type.name,
+        "days_per_year": leave_type.days_per_year,
+    }
+
+
+def set_employee_balance(db, ctx, user_id, leave_type_id, remaining_days: int) -> dict:
+    _require_hr_admin(ctx)
+    if remaining_days < 0:
+        raise LeaveError("Remaining days cannot be negative")
+    user = db.scalar(
+        select(User)
+        .where(User.id == user_id, User.tenant_id == ctx.tenant_id)
+        .with_for_update()
+    )
+    if user is None:
+        raise NotFound("Employee not found")
+
+    leave_type = db.scalar(
+        select(LeaveType).where(
+            LeaveType.id == leave_type_id,
+            LeaveType.tenant_id == ctx.tenant_id,
+        )
+    )
+    if leave_type is None:
+        raise NotFound("Leave type not found")
+
+    balance = db.scalar(
+        select(LeaveBalance)
+        .where(
+            LeaveBalance.tenant_id == ctx.tenant_id,
+            LeaveBalance.user_id == user_id,
+            LeaveBalance.leave_type_id == leave_type_id,
+        )
+        .with_for_update()
+    )
+    previous_days = balance.remaining_days if balance is not None else None
+    if balance is None:
+        balance = LeaveBalance(
+            tenant_id=ctx.tenant_id,
+            user_id=user_id,
+            leave_type_id=leave_type_id,
+            remaining_days=remaining_days,
+        )
+        db.add(balance)
+    else:
+        balance.remaining_days = remaining_days
+
+    audit_service.log(
+        db, ctx, "leave.balance.set",
+        {
+            "user_id": str(user_id),
+            "leave_type_id": str(leave_type_id),
+            "previous_days": previous_days,
+            "remaining_days": remaining_days,
+        },
+    )
+    return {
+        "user_id": str(user_id),
+        "leave_type_id": str(leave_type_id),
+        "remaining_days": remaining_days,
+    }
 
 
 def list_requests(db, ctx) -> list[LeaveRequest]:

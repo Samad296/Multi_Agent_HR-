@@ -243,6 +243,61 @@ def test_pending_list_is_scoped(org, extras):
     assert len(run(hr, lambda db: svc.list_pending_for_approver(db, hr))) == 2
 
 
+# ---------- HR leave setup ----------
+
+def test_hr_admin_can_set_employee_balance(org, extras):
+    emp, _, lt = org
+    hr, _ = extras
+    result = run(hr, lambda db: svc.set_employee_balance(db, hr, emp.user_id, lt, 4))
+
+    assert result["remaining_days"] == 4
+    assert balance(emp) == 4
+
+
+def test_non_hr_cannot_set_employee_balance(org):
+    emp, _, lt = org
+    with pytest.raises(svc.Forbidden):
+        run(emp, lambda db: svc.set_employee_balance(db, emp, emp.user_id, lt, 4))
+    assert balance(emp) == 10
+
+
+def test_hr_admin_cannot_set_another_tenant_balance(org, outsider):
+    emp, _, lt = org
+    with pytest.raises(svc.NotFound):
+        run(outsider, lambda db: svc.set_employee_balance(db, outsider, emp.user_id, lt, 4))
+    assert balance(emp) == 10
+
+
+def test_hr_admin_creates_leave_type_with_balances_for_company(org, extras):
+    emp, mgr, _ = org
+    hr, _ = extras
+    leave_type = run(hr, lambda db: svc.create_leave_type(db, hr, "Sick Leave", 12))
+
+    def remaining(ctx):
+        return run(ctx, lambda db: db.scalar(
+            select(LeaveBalance.remaining_days).where(
+                LeaveBalance.user_id == ctx.user_id,
+                LeaveBalance.leave_type_id == uuid.UUID(leave_type["id"]),
+            )
+        ))
+
+    assert leave_type["days_per_year"] == 12
+    assert remaining(emp) == 12
+    assert remaining(mgr) == 12
+
+
+def test_changing_annual_allowance_does_not_change_existing_balance(org, extras):
+    emp, _, lt = org
+    hr, _ = extras
+    updated = run(
+        hr,
+        lambda db: svc.update_leave_type(db, hr, lt, "Annual Leave", 15),
+    )
+
+    assert updated["days_per_year"] == 15
+    assert balance(emp) == 10
+
+
 # ---------- chat layer ----------
 
 class FakeLLM:
@@ -255,6 +310,98 @@ class FakeLLM:
 
 def cfg(ctx):
     return {"configurable": {"ctx": ctx}}
+
+
+def test_hr_chat_balance_update_requires_confirmation(org, extras, monkeypatch):
+    emp, _, _ = org
+    hr, _ = extras
+    employee_email = run(
+        emp,
+        lambda db: db.scalar(select(User.email).where(User.id == emp.user_id)),
+    )
+    monkeypatch.setattr(
+        leave_mod,
+        "_get_llm",
+        lambda: FakeLLM(
+            LeaveIntent(
+                action="set_balance",
+                employee_name=employee_email,
+                leave_type="Annual",
+                remaining_days=3,
+            )
+        ),
+    )
+
+    proposed = leave_mod.leave_node(
+        {"question": f"Set {employee_email}'s Annual balance to 3 days"},
+        cfg(hr),
+    )
+
+    assert proposed["needs_confirmation"]
+    assert "from 10 days to 3 days" in proposed["answer"]
+    assert balance(emp) == 10
+
+    confirmed = leave_mod.confirm_node(
+        {"question": "yes", "pending_action": proposed["pending_action"]},
+        cfg(hr),
+    )
+    assert "is now 3 days" in confirmed["answer"]
+    assert balance(emp) == 3
+
+
+def test_non_hr_chat_cannot_set_balance(org, monkeypatch):
+    emp, _, _ = org
+    monkeypatch.setattr(
+        leave_mod,
+        "_get_llm",
+        lambda: FakeLLM(
+            LeaveIntent(
+                action="set_balance",
+                employee_name="someone",
+                leave_type="Annual",
+                remaining_days=1,
+            )
+        ),
+    )
+
+    out = leave_mod.leave_node({"question": "Set someone's balance to 1"}, cfg(emp))
+
+    assert "Only HR admins" in out["answer"]
+    assert not out.get("needs_confirmation")
+    assert balance(emp) == 10
+
+
+def test_chat_balance_confirmation_is_bound_to_hr_admin(org, extras, monkeypatch):
+    emp, _, _ = org
+    hr, stranger = extras
+    employee_email = run(
+        emp,
+        lambda db: db.scalar(select(User.email).where(User.id == emp.user_id)),
+    )
+    monkeypatch.setattr(
+        leave_mod,
+        "_get_llm",
+        lambda: FakeLLM(
+            LeaveIntent(
+                action="set_balance",
+                employee_name=employee_email,
+                leave_type="Annual",
+                remaining_days=2,
+            )
+        ),
+    )
+    proposed = leave_mod.leave_node(
+        {"question": f"Set {employee_email}'s Annual balance to 2 days"},
+        cfg(hr),
+    )
+
+    out = leave_mod.confirm_node(
+        {"question": "yes", "pending_action": proposed["pending_action"]},
+        cfg(stranger),
+    )
+
+    assert "different HR admin" in out["answer"]
+    assert balance(emp) == 10
 
 
 def test_chat_employee_cannot_approve(org, monkeypatch):
