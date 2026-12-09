@@ -26,6 +26,7 @@ leave: about leave handled by the user: their own balance, remaining or total da
   (e.g. "What's my leave balance?", "how many leave days do I have left", "how many my total leave",
    "I need Monday and Tuesday off", "Cancel my request", "Show my requests",
    "What's waiting for my approval?", "Approve Ali's request", "Decline Sara's request because the team is short",
+   for HR admins, "Set Alice's sick leave balance to 4 remaining days",
    "yes" or "no" when answering a confirmation question)
 policy: general company rules that apply to everyone: entitlements, benefits, procedures.
   (e.g. "How many sick days do we get?", "Can I work from home?", "What is the notice period?",

@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f6f7fa; --surface: #ffffff; --ink: #1c2333; --ink-soft: #566074; --line: #d8dde7;
+    --indigo: #3a4bc7; --indigo-soft: #e8ebfb; --approve: #0f766e; --decline: #b3283c;
+    --warn-bg: #fff6e0; --warn-line: #e3b95a;
+    --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #12151d; --surface: #1a1f2b; --ink: #e8ebf3; --ink-soft: #9aa4b8; --line: #2c3342;
+      --indigo: #8f9cff; --indigo-soft: #232a4a; --approve: #4fd1c0; --decline: #ff7b8f;
+      --warn-bg: #2b2412; --warn-line: #7a6325;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+  .hidden { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  label { display: block; font-size: 13px; color: var(--ink-soft); margin: 12px 0 4px; }
+  input[type=text], input[type=email], input[type=password], input[type=date], input[type=number], select, textarea {
+    width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .btn { background: var(--indigo); color: #fff; border: 0; border-radius: 6px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { .btn { color: #10132a; } }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+  .btn.approve { background: var(--approve); }
+  .btn.decline { background: transparent; color: var(--decline); border: 1px solid var(--decline); font-weight: 500; }
+  .btn.wide { width: 100%; margin-top: 18px; }
+  .msg-error { margin-top: 14px; color: var(--decline); font-size: 14px; }
+  .note { font-size: 14px; min-height: 1.4em; margin: 10px 0 0; color: var(--ink-soft); }
+  .note.error { color: var(--decline); }
+  .note.ok { color: var(--approve); }
+
+  /* sign in */
+  #auth { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+  .auth-box { width: min(420px, 100%); }
+  .auth-box h1 { font: 500 30px/1.15 var(--serif); margin: 0 0 6px; }
+  .auth-box p.lede { margin: 0 0 22px; color: var(--ink-soft); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .tab { background: none; border: 0; padding: 8px 12px; color: var(--ink-soft); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--indigo); font-weight: 600; }
+
+  /* shell */
+  #app { height: 100%; display: grid; grid-template-columns: 270px 1fr; }
+  aside { border-right: 1px solid var(--line); padding: 20px 18px; display: flex; flex-direction: column; gap: 22px; overflow-y: auto; background: var(--surface); }
+  .who strong { display: block; font: 500 18px/1.2 var(--serif); }
+  .who span { color: var(--ink-soft); font-size: 13px; }
+  aside h2 { font: 600 13px/1 var(--sans); color: var(--ink-soft); margin: 0 0 8px; }
+  .prompts { display: flex; flex-direction: column; gap: 6px; }
+  .prompt { text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+  .prompt:hover { border-color: var(--indigo); }
+  .docs ul { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; color: var(--ink-soft); }
+  .docs li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .docs .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .docs input[type=file] { font-size: 12px; max-width: 100%; }
+  .docs .note { font-size: 12px; }
+  .spacer { flex: 1; }
+
+  main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+  nav.views { display: flex; gap: 4px; padding: 0 clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--line); background: var(--surface); }
+  nav.views button { background: none; border: 0; padding: 13px 14px; color: var(--ink-soft); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  nav.views button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--indigo); font-weight: 600; }
+  .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: var(--indigo); color: #fff; font-size: 12px; text-align: center; }
+  @media (prefers-color-scheme: dark) { .badge { color: #10132a; } }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* chat */
+  #log { flex: 1; overflow-y: auto; padding: 28px clamp(16px, 6vw, 72px); display: flex; flex-direction: column; gap: 22px; }
+  .empty { margin: auto; max-width: 440px; text-align: center; color: var(--ink-soft); }
+  .empty h2 { font: 500 26px/1.2 var(--serif); color: var(--ink); margin: 0 0 8px; }
+  .turn { max-width: 720px; width: 100%; }
+  .turn.user { align-self: flex-end; }
+  .turn.user .body { background: var(--indigo-soft); padding: 9px 14px; border-radius: 14px 14px 3px 14px; display: inline-block; float: right; max-width: 100%; }
+  .turn.assistant .body { font: 400 17px/1.6 var(--serif); border-left: 3px solid var(--indigo); padding: 2px 0 2px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .turn.assistant.err .body { border-left-color: var(--decline); font-family: var(--sans); font-size: 15px; color: var(--decline); }
+  .turn::after { content: ""; display: block; clear: both; }
+  .cites { margin: 8px 0 0 19px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink-soft); }
+  .cite { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--surface); }
+  .slip { margin: 12px 0 0 19px; border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 4px; padding: 12px 14px; max-width: 520px; }
+  .slip p { margin: 0 0 10px; font-size: 14px; }
+  .slip .actions { display: flex; gap: 8px; }
+  .slip.done { opacity: .7; }
+  .working { color: var(--ink-soft); font-style: italic; font-family: var(--serif); }
+  @media (prefers-reduced-motion: no-preference) {
+    .working::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--indigo); animation: pulse 1.1s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+  }
+  form.composer { border-top: 1px solid var(--line); padding: 14px clamp(16px, 6vw, 72px) 18px; display: flex; gap: 10px; align-items: flex-end; background: var(--paper); }
+  form.composer textarea { flex: 1; resize: none; max-height: 160px; }
+
+  /* leave and approvals pages */
+  .page { flex: 1; overflow-y: auto; padding: 26px clamp(16px, 4vw, 40px) 40px; max-width: 980px; width: 100%; }
+  .page h2 { font: 500 22px/1.2 var(--serif); margin: 0 0 4px; }
+  .page h3 { font: 600 14px/1.2 var(--sans); margin: 28px 0 10px; }
+  .page p.sub { margin: 0 0 18px; color: var(--ink-soft); }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--ink-soft); font-size: 13px; background: var(--paper); }
+  tr:last-child td { border-bottom: 0; }
+  td.actions { white-space: nowrap; display: flex; gap: 6px; }
+  .status { font-weight: 500; }
+  .status.approved { color: var(--approve); }
+  .status.rejected, .status.cancelled { color: var(--decline); }
+  .status.pending { color: var(--ink-soft); }
+  .muted { color: var(--ink-soft); font-size: 13px; }
+  .empty-row { padding: 18px 12px; color: var(--ink-soft); }
+  .balances { display: flex; flex-wrap: wrap; gap: 28px; margin: 6px 0 4px; }
+  .balances div strong { display: block; font: 500 30px/1.1 var(--serif); }
+  .balances div span { color: var(--ink-soft); font-size: 13px; }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 14px; max-width: 760px; }
+  .formgrid .full { grid-column: 1 / -1; }
+
+  dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 22px; width: min(440px, 92vw); }
+  dialog::backdrop { background: rgba(10, 14, 25, .5); }
+  dialog h3 { font: 500 20px/1.2 var(--serif); margin: 0 0 8px; }
+  dialog p { margin: 0 0 8px; color: var(--ink-soft); }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; }
+    aside .prompts-wrap, aside .docs { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<section id="auth" class="hidden">
+  <div class="auth-box">
+    <h1>Ask HR, get an answer from your company's own policies</h1>
+    <p class="lede">Check your leave, request time off, and read the handbook in one place.</p>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-login" aria-selected="true" type="button">Sign in</button>
+      <button class="tab" role="tab" id="tab-signup" aria-selected="false" type="button">Create company</button>
+    </div>
+    <form id="auth-form" novalidate>
+      <div id="signup-only" class="hidden">
+        <label for="company">Company name</label>
+        <input type="text" id="company" autocomplete="organization">
+        <label for="fullname">Your name</label>
+        <input type="text" id="fullname" autocomplete="name">
+      </div>
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <button class="btn wide" id="auth-submit" type="submit">Sign in</button>
+      <div class="msg-error" id="auth-error" role="alert"></div>
+    </form>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <aside>
+    <div class="who">
+      <strong id="who-name">Signed in</strong>
+      <span id="who-role"></span>
+    </div>
+    <div class="prompts-wrap">
+      <h2>Try asking</h2>
+      <div class="prompts" id="prompts"></div>
+    </div>
+    <div class="docs hidden" id="docs">
+      <h2>Policy documents</h2>
+      <div class="row">
+        <label class="sr" for="file">Choose a policy file</label>
+        <input type="file" id="file" accept=".pdf,.docx,.md,.txt">
+        <button class="btn ghost small" id="upload" type="button">Upload</button>
+      </div>
+      <div class="note" id="doc-note" aria-live="polite"></div>
+      <ul id="doc-list"></ul>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="signout" type="button">Sign out</button>
+  </aside>
+
+  <main>
+    <nav class="views" id="views" aria-label="Sections"></nav>
+
+    <section class="view" id="view-chat">
+      <div id="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <form class="composer" id="composer">
+        <label class="sr" for="input">Message</label>
+        <textarea id="input" rows="1" placeholder="Ask about policy or your leave"></textarea>
+        <button class="btn" id="send" type="submit">Send</button>
+      </form>
+    </section>
+
+    <section class="view hidden" id="view-leave">
+      <div class="page">
+        <h2>My leave</h2>
+        <p class="sub">Balances, your requests, and a form to ask for time off.</p>
+        <div class="balances" id="balances"></div>
+
+        <h3>Request time off</h3>
+        <form id="leave-form" class="formgrid" novalidate>
+          <div class="full">
+            <label for="lv-type">Leave type</label>
+            <select id="lv-type" required></select>
+          </div>
+          <div><label for="lv-start">First day</label><input type="date" id="lv-start"></div>
+          <div><label for="lv-end">Last day</label><input type="date" id="lv-end"></div>
+          <div class="full">
+            <label for="lv-reason">Reason (optional)</label>
+            <input type="text" id="lv-reason" maxlength="300">
+          </div>
+          <div class="full" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button class="btn" id="lv-submit" type="submit">Submit request</button>
+            <button class="btn ghost" id="lv-random" type="button">Generate random leave</button>
+          </div>
+        </form>
+        <div class="note" id="leave-note" role="status"></div>
+
+        <h3>My requests</h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Type</th><th>Dates</th><th>Days</th><th>Status</th><th></th></tr></thead>
+            <tbody id="my-requests"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="view hidden" id="view-approvals">
+      <div class="page">
+        <h2>Approvals</h2>
+        <p class="sub">Pending requests you can decide. Managers see their own team; HR admins see everyone.</p>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Employee</th><th>Dates</th><th>Days</th><th>Reason</th><th></th></tr></thead>
+            <tbody id="pending"></tbody>
+          </table>
+        </div>
+        <div class="note" id="approvals-note" role="status"></div>
+      </div>
+    </section>
+
+    <section class="view hidden" id="view-hr-setup">
+      <div class="page">
+        <h2>HR leave setup</h2>
+        <p class="sub">Create leave types and set exact remaining balances. Changing an annual allowance does not change existing employee balances.</p>
+
+        <h3>Create user</h3>
+        <p class="muted">New users receive an initial balance for each configured leave type.</p>
+        <form id="hr-user-form" class="formgrid" novalidate>
+          <div><label for="hr-user-email">Email</label><input type="email" id="hr-user-email" required></div>
+          <div><label for="hr-user-password">Password</label><input type="password" id="hr-user-password" minlength="8" maxlength="128" autocomplete="new-password" required></div>
+          <div>
+            <label for="hr-user-role">Role</label>
+            <select id="hr-user-role">
+              <option value="employee">Employee</option>
+              <option value="manager">Manager</option>
+              <option value="hr_admin">HR admin</option>
+            </select>
+          </div>
+          <div class="full"><button class="btn" id="hr-user-submit" type="submit">Create user</button></div>
+        </form>
+        <div class="note" id="hr-user-note" role="status"></div>
+
+        <h3>Leave types</h3>
+        <form id="hr-type-form" class="formgrid" novalidate>
+          <input type="hidden" id="hr-type-id">
+          <div><label for="hr-type-name">Leave type name</label><input type="text" id="hr-type-name" maxlength="50" required></div>
+          <div><label for="hr-type-days">Annual days</label><input type="number" id="hr-type-days" min="0" step="1" required></div>
+          <div class="full" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button class="btn" id="hr-type-submit" type="submit">Add leave type</button>
+            <button class="btn ghost hidden" id="hr-type-cancel" type="button">Cancel edit</button>
+          </div>
+        </form>
+        <div class="note" id="hr-type-note" role="status"></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Leave type</th><th>Annual days</th><th></th></tr></thead>
+            <tbody id="hr-types"></tbody>
+          </table>
+        </div>
+
+        <h3>Employee balances</h3>
+        <form id="hr-balance-form" class="formgrid" novalidate>
+          <div><label for="hr-employee">Employee</label><select id="hr-employee" required></select></div>
+          <div><label for="hr-balance-type">Leave type</label><select id="hr-balance-type" required></select></div>
+          <div><label for="hr-balance-days">Remaining days</label><input type="number" id="hr-balance-days" min="0" step="1" required></div>
+          <div class="full"><button class="btn" id="hr-balance-submit" type="submit">Save balance</button></div>
+        </form>
+        <div class="note" id="hr-balance-note" role="status"></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Employee</th><th>Leave type</th><th>Remaining days</th><th></th></tr></thead>
+            <tbody id="hr-balances"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlg-form">
+    <h3 id="dlg-title"></h3>
+    <p id="dlg-text"></p>
+    <div id="dlg-reason-wrap" class="hidden">
+      <label for="dlg-reason">Reason (the employee will see this)</label>
+      <textarea id="dlg-reason" rows="3"></textarea>
+    </div>
+    <div class="note error" id="dlg-error"></div>
+    <div class="actions">
+      <button class="btn ghost" id="dlg-cancel" type="button">Keep as is</button>
+      <button class="btn" id="dlg-ok" type="submit" value="ok">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+/* ------------------------------------------------------------------
+   API contract. Everything the backend must provide lives in this block.
+   If Swagger shows different paths or field names, change them here only.
+------------------------------------------------------------------- */
+const API = {
+  base: "",                                   // empty = same origin (served by FastAPI at /app)
+  signup: "/auth/signup", login: "/auth/login", me: "/me",
+  chat: "/chat", documents: "/documents", users: "/users",
+  leaveTypes: "/leave/types", leaveBalances: "/leave/balances", leaveRequests: "/leave/requests",
+  leavePending: "/leave/pending",
+  leaveAdminSetup: "/leave/admin/setup", leaveAdminTypes: "/leave/admin/types",
+  leaveAdminBalances: "/leave/admin/balances",
+  leaveAdminTypePath: id => `/leave/admin/types/${id}`,
+  cancelPath: id => `/leave/requests/${id}/cancel`,
+  decidePath: id => `/leave/requests/${id}/decide`,
+  approverRoles: ["manager", "hr_admin", "admin"],
+  uploaderRoles: ["hr_admin", "admin"],
+  signupBodies: f => [
+    { company_name: f.company, email: f.email, password: f.password, full_name: f.name },
+    { company_name: f.company, email: f.email, password: f.password },
+    { tenant_name: f.company, email: f.email, password: f.password, full_name: f.name },
+    { company: f.company, email: f.email, password: f.password, full_name: f.name }
+  ],
+  chatBodies: text => [{ message: text }, { question: text }, { text }, { query: text }],
+  answerOf: d => d && (d.answer ?? d.reply ?? d.response ?? d.message ?? ""),
+  citationsOf: d => (d && (d.citations ?? d.sources)) || [],
+  needsConfirmation: (d, text) => Boolean(d && d.needs_confirmation) || /reply yes to confirm/i.test(text)
+};
+
+/* ------------------------------ helpers ------------------------------ */
+const $ = id => document.getElementById(id);
+const store = {
+  get token() { return sessionStorage.getItem("hr_token"); },
+  set token(v) { v ? sessionStorage.setItem("hr_token", v) : sessionStorage.removeItem("hr_token"); }
+};
+let me = null, busy = false, currentView = "chat", hrSetup = null;
+const isApprover = () => me && API.approverRoles.includes(me.role);
+const isHrAdmin = () => me && me.role === "hr_admin";
+
+function explain(status, data, path) {
+  if (status === 401) {
+    if (path === API.login) return (data && data.detail) || "Invalid email or password.";
+    return "Your session has ended. Sign in again.";
+  }
+  if (status === 403) return (data && data.detail) || "Your role does not allow this action.";
+  if (status === 429) return "Too many requests. Wait a minute, then try again.";
+  if (status === 422 && data && Array.isArray(data.detail)) {
+    return "The server rejected the request: " +
+      data.detail.map(d => (d.loc || []).slice(1).join(".") + " " + d.msg).join("; ");
+  }
+  if (data && typeof data.detail === "string") return data.detail;
+  return "Something went wrong (" + status + "). Try again.";
+}
+
+async function http(path, { method = "GET", json, form, formData, auth = true } = {}) {
+  const headers = {};
+  let body;
+  if (json) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+  else if (form) { headers["Content-Type"] = "application/x-www-form-urlencoded"; body = new URLSearchParams(form); }
+  else if (formData) { body = formData; }
+  if (auth && store.token) headers.Authorization = "Bearer " + store.token;
+  let res;
+  try { res = await fetch(API.base + path, { method, headers, body }); }
+  catch (e) { const err = new Error("Cannot reach the server. Is it running?"); err.status = 0; throw err; }
+  let data = null;
+  if ((res.headers.get("content-type") || "").includes("json")) data = await res.json().catch(() => null);
+  if (!res.ok) { const err = new Error(explain(res.status, data, path)); err.status = res.status; throw err; }
+  return data;
+}
+
+async function tryBodies(path, bodies) {
+  let last;
+  for (const json of bodies) {
+    try { return await http(path, { method: "POST", json }); }
+    catch (e) { last = e; if (e.status !== 422) throw e; }
+  }
+  throw last;
+}
+
+function say(el, text, kind) { el.textContent = text; el.className = "note" + (kind ? " " + kind : ""); }
+function fmtDate(iso) {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+function fmtRange(a, b) { return a === b ? fmtDate(a) : fmtDate(a) + " to " + fmtDate(b); }
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+// Fill the leave form with a random type already configured for this company.
+function generateRandomLeave() {
+  const sel = $("lv-type");
+  const options = [...sel.options].filter(o => o.value);
+  if (!options.length) {
+    say($("leave-note"), "No leave types are configured for this company yet.", "error");
+    return;
+  }
+
+  const chosen = options[Math.floor(Math.random() * options.length)];
+  sel.value = chosen.value;
+
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(start.getDate() + 1 + Math.floor(Math.random() * 30));
+  const duration = 1 + Math.floor(Math.random() * 3);
+  const end = new Date(start);
+  end.setDate(end.getDate() + duration - 1);
+
+  const toInputDate = d => {
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  };
+
+  const reasons = [
+    "Feeling unwell and need time to recover.",
+    "Personal work that requires my attention.",
+    "Family matter that needs my attention.",
+    "Medical appointment.",
+    "Taking a short break."
+  ];
+
+  $("lv-start").value = toInputDate(start);
+  $("lv-end").value = toInputDate(end);
+  $("lv-reason").value = reasons[Math.floor(Math.random() * reasons.length)];
+  say($("leave-note"), "Random leave details generated. Review them, then submit when ready.", "ok");
+}
+function td(text, cls) { const c = document.createElement("td"); c.textContent = text ?? ""; if (cls) c.className = cls; return c; }
+
+/* generic dialog: resolves { ok, reason } */
+function ask({ title, text, confirmLabel = "Confirm", needReason = false }) {
+  return new Promise(resolve => {
+    const dlg = $("dlg");
+    $("dlg-title").textContent = title; $("dlg-text").textContent = text;
+    $("dlg-ok").textContent = confirmLabel;
+    $("dlg-reason-wrap").classList.toggle("hidden", !needReason);
+    $("dlg-reason").value = ""; $("dlg-error").textContent = "";
+    const done = ok => { dlg.close(); cleanup(); resolve({ ok, reason: $("dlg-reason").value.trim() }); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      if (needReason && !$("dlg-reason").value.trim()) { $("dlg-error").textContent = "A reason is required."; return; }
+      done(true);
+    };
+    const onCancel = () => done(false);
+    const cleanup = () => { $("dlg-form").removeEventListener("submit", onSubmit); $("dlg-cancel").removeEventListener("click", onCancel); dlg.removeEventListener("cancel", onCancel); };
+    $("dlg-form").addEventListener("submit", onSubmit);
+    $("dlg-cancel").addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+    (needReason ? $("dlg-reason") : $("dlg-ok")).focus();
+  });
+}
+
+/* ------------------------------ auth ------------------------------ */
+async function login(email, password) {
+  let data;
+  try { data = await http(API.login, { method: "POST", json: { email, password }, auth: false }); }
+  catch (e) {
+    if (e.status !== 422) throw e;
+    data = await http(API.login, { method: "POST", form: { username: email, password }, auth: false });
+  }
+  const token = data && (data.access_token || data.token);
+  if (!token) throw new Error("Sign in worked, but the server returned no token.");
+  store.token = token;
+}
+async function signup(f) { await tryBodies(API.signup, API.signupBodies(f)); await login(f.email, f.password); }
+
+let mode = "login";
+function setMode(m) {
+  mode = m;
+  $("tab-login").setAttribute("aria-selected", m === "login");
+  $("tab-signup").setAttribute("aria-selected", m === "signup");
+  $("signup-only").classList.toggle("hidden", m !== "signup");
+  $("auth-submit").textContent = m === "login" ? "Sign in" : "Create company";
+  $("password").autocomplete = m === "login" ? "current-password" : "new-password";
+  $("auth-error").textContent = "";
+}
+$("tab-login").onclick = () => setMode("login");
+$("tab-signup").onclick = () => setMode("signup");
+$("auth-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const f = { company: $("company").value.trim(), name: $("fullname").value.trim(), email: $("email").value.trim(), password: $("password").value };
+  $("auth-error").textContent = "";
+  if (!f.email || !f.password) { $("auth-error").textContent = "Enter your email and password."; return; }
+  if (mode === "signup" && !f.company) { $("auth-error").textContent = "Enter your company name."; return; }
+  $("auth-submit").disabled = true;
+  try { if (mode === "signup") await signup(f); else await login(f.email, f.password); await enter(); }
+  catch (e) { $("auth-error").textContent = e.message; }
+  finally { $("auth-submit").disabled = false; }
+});
+$("signout").onclick = () => { store.token = null; me = null; $("log").innerHTML = ""; show("auth"); };
+function show(which) { $("auth").classList.toggle("hidden", which !== "auth"); $("app").classList.toggle("hidden", which !== "app"); }
+
+/* ------------------------------ shell and navigation ------------------------------ */
+const PROMPTS = {
+  employee: ["What's my leave balance?", "I need Monday and Tuesday off next week", "How many days of annual leave do employees get?"],
+  approver: ["What's waiting for my approval?", "How many days of annual leave do employees get?", "What's my leave balance?"],
+  hr_admin: ["What's waiting for my approval?", "What's my leave balance?", "Set Alice's Sick Leave balance to 4 remaining days."]
+};
+
+function buildNav() {
+  const views = [["chat", "Chat"], ["leave", "My leave"]];
+  if (isApprover()) views.push(["approvals", "Approvals"]);
+  if (isHrAdmin()) views.push(["hr-setup", "HR setup"]);
+  const nav = $("views"); nav.innerHTML = "";
+  views.forEach(([id, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.id = "nav-" + id; b.textContent = label;
+    b.setAttribute("aria-selected", id === currentView);
+    b.onclick = () => switchView(id);
+    nav.appendChild(b);
+  });
+}
+function switchView(name) {
+  currentView = name;
+  ["chat", "leave", "approvals", "hr-setup"].forEach(v => {
+    $("view-" + v).classList.toggle("hidden", v !== name);
+    const b = $("nav-" + v); if (b) b.setAttribute("aria-selected", v === name);
+  });
+  if (name === "leave") loadLeave();
+  if (name === "approvals") loadApprovals();
+  if (name === "hr-setup") loadHrSetup();
+  if (name === "chat") $("input").focus();
+}
+
+async function enter() {
+  me = await http(API.me);
+  const role = me.role || "employee";
+  $("who-name").textContent = me.full_name || me.email || me.company_name || "Signed in";
+  $("who-role").textContent = role.replace("_", " ");
+  const list = isHrAdmin() ? PROMPTS.hr_admin : isApprover() ? PROMPTS.approver : PROMPTS.employee;
+  $("prompts").innerHTML = "";
+  list.forEach(t => {
+    const b = document.createElement("button");
+    b.className = "prompt"; b.type = "button"; b.textContent = t;
+    b.onclick = () => { switchView("chat"); send(t); };
+    $("prompts").appendChild(b);
+  });
+  $("docs").classList.toggle("hidden", !API.uploaderRoles.includes(role));
+  currentView = "chat";
+  buildNav(); show("app"); switchView("chat"); renderEmpty();
+  if (API.uploaderRoles.includes(role)) loadDocs();
+  if (isApprover()) refreshBadge();
+}
+
+/* ------------------------------ chat ------------------------------ */
+function renderEmpty() {
+  if ($("log").children.length) return;
+  $("log").innerHTML = '<div class="empty" id="empty"><h2>What do you need from HR?</h2>' +
+    '<p>Ask about the handbook, check your leave balance, or request time off. ' +
+    'Anything that changes your records asks you to confirm first.</p></div>';
+}
+function addTurn(kind, text, extra = {}) {
+  const empty = $("empty"); if (empty) empty.remove();
+  const turn = document.createElement("div");
+  turn.className = "turn " + kind + (extra.error ? " err" : "");
+  const body = document.createElement("div"); body.className = "body"; body.textContent = text;
+  turn.appendChild(body);
+  if (extra.citations && extra.citations.length) {
+    const c = document.createElement("div"); c.className = "cites"; c.append("Sources:");
+    extra.citations.forEach(x => {
+      const s = document.createElement("span"); s.className = "cite";
+      s.textContent = typeof x === "string" ? x : (x.document || x.title || JSON.stringify(x));
+      c.appendChild(s);
+    });
+    turn.appendChild(c);
+  }
+  if (extra.slip) turn.appendChild(makeSlip());
+  $("log").appendChild(turn);
+  turn.scrollIntoView({ block: "end" });
+  return turn;
+}
+function makeSlip() {
+  const slip = document.createElement("div");
+  slip.className = "slip";
+  slip.innerHTML = "<p>This changes your records. Confirm to go ahead, or cancel to leave everything as it is.</p>" +
+    '<div class="actions"><button class="btn approve small" type="button">Confirm</button>' +
+    '<button class="btn decline small" type="button">Cancel</button></div>';
+  const [yes, no] = slip.querySelectorAll("button");
+  const settle = answer => {
+    slip.classList.add("done");
+    slip.querySelectorAll("button").forEach(b => (b.disabled = true));
+    send(answer, { echo: answer === "yes" ? "Confirm" : "Cancel" });
+  };
+  yes.onclick = () => settle("yes"); no.onclick = () => settle("no");
+  return slip;
+}
+async function send(text, { echo } = {}) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  busy = true; $("send").disabled = true;
+  addTurn("user", echo || text);
+  const wait = addTurn("assistant", "Working on it");
+  wait.querySelector(".body").classList.add("working");
+  try {
+    const data = await tryBodies(API.chat, API.chatBodies(text));
+    wait.remove();
+    const answer = API.answerOf(data) || "The assistant returned an empty answer.";
+    addTurn("assistant", answer, { citations: API.citationsOf(data), slip: API.needsConfirmation(data, answer) });
+    if (isApprover()) refreshBadge();
+  } catch (e) {
+    wait.remove(); addTurn("assistant", e.message, { error: true });
+    if (e.status === 401) { store.token = null; setTimeout(() => show("auth"), 1200); }
+  } finally { busy = false; $("send").disabled = false; $("input").focus(); }
+}
+$("composer").addEventListener("submit", ev => { ev.preventDefault(); const t = $("input").value; $("input").value = ""; autosize(); send(t); });
+$("input").addEventListener("keydown", ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("composer").requestSubmit(); } });
+function autosize() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; }
+$("input").addEventListener("input", autosize);
+
+/* ------------------------------ my leave ------------------------------ */
+async function loadLeave() {
+  say($("leave-note"), "");
+  try {
+    const [bal, reqs, types] = await Promise.all([http(API.leaveBalances), http(API.leaveRequests), http(API.leaveTypes)]);
+    const b = $("balances"); b.innerHTML = "";
+    if (!bal.length) b.innerHTML = '<span class="muted">No leave balances are set up yet.</span>';
+    bal.forEach(x => {
+      const d = document.createElement("div");
+      d.innerHTML = "<strong></strong><span></span>";
+      d.querySelector("strong").textContent = x.remaining_days;
+      d.querySelector("span").textContent = x.leave_type + " days left";
+      b.appendChild(d);
+    });
+    const sel = $("lv-type"), keep = sel.value; sel.innerHTML = "";
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = types.length ? "Choose a leave type" : "No leave types available";
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    sel.appendChild(placeholder);
+    types.forEach(t => { const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; sel.appendChild(o); });
+    if (keep && types.some(t => t.id === keep)) sel.value = keep;
+    const today = new Date().toISOString().slice(0, 10);
+    $("lv-start").min = today; $("lv-end").min = today;
+
+    const body = $("my-requests"); body.innerHTML = "";
+    if (!reqs.length) { body.innerHTML = '<tr><td class="empty-row" colspan="5">You have no leave requests yet.</td></tr>'; return; }
+    reqs.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.append(td(r.leave_type), td(fmtRange(r.start_date, r.end_date)), td(r.days), td(cap(r.status), "status " + r.status));
+      const act = document.createElement("td");
+      if (r.status === "pending" || r.status === "approved") {
+        const c = document.createElement("button");
+        c.className = "btn decline small"; c.type = "button"; c.textContent = "Cancel request";
+        c.onclick = () => cancelRequest(r);
+        act.appendChild(c);
+      } else if (r.decision_reason) {
+        act.className = "muted"; act.textContent = "Reason: " + r.decision_reason;
+      }
+      tr.appendChild(act); body.appendChild(tr);
+    });
+  } catch (e) { say($("leave-note"), e.message, "error"); }
+}
+async function cancelRequest(r) {
+  const res = await ask({ title: "Cancel this request?", text: fmtRange(r.start_date, r.end_date) + ". The days go back to your balance.", confirmLabel: "Cancel request" });
+  if (!res.ok) return;
+  try { await http(API.cancelPath(r.id), { method: "POST" }); say($("leave-note"), "Request cancelled.", "ok"); loadLeave(); }
+  catch (e) { say($("leave-note"), e.message, "error"); }
+}
+$("lv-random").addEventListener("click", generateRandomLeave);
+
+$("leave-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const start = $("lv-start").value, end = $("lv-end").value || start;
+  if (!$("lv-type").value) { say($("leave-note"), "No leave types are set up yet.", "error"); return; }
+  if (!start) { say($("leave-note"), "Choose the first day.", "error"); return; }
+  if (end < start) { say($("leave-note"), "The last day is before the first day.", "error"); return; }
+  $("lv-submit").disabled = true;
+  try {
+    await http(API.leaveRequests, { method: "POST", json: { leave_type_id: $("lv-type").value, start_date: start, end_date: end, reason: $("lv-reason").value.trim() || null } });
+    say($("leave-note"), "Request submitted. It is waiting for approval.", "ok");
+    $("lv-start").value = ""; $("lv-end").value = ""; $("lv-reason").value = "";
+    loadLeave();
+  } catch (e) { say($("leave-note"), e.message, "error"); }
+  finally { $("lv-submit").disabled = false; }
+});
+
+/* ------------------------------ HR leave setup ------------------------------ */
+function resetHrTypeForm() {
+  $("hr-type-id").value = "";
+  $("hr-type-name").value = "";
+  $("hr-type-days").value = "";
+  $("hr-type-submit").textContent = "Add leave type";
+  $("hr-type-cancel").classList.add("hidden");
+}
+
+function updateHrBalanceValue() {
+  if (!hrSetup) return;
+  const userId = $("hr-employee").value;
+  const leaveTypeId = $("hr-balance-type").value;
+  const balance = hrSetup.balances.find(x => x.user_id === userId && x.leave_type_id === leaveTypeId);
+  const leaveType = hrSetup.leave_types.find(x => x.id === leaveTypeId);
+  $("hr-balance-days").value = balance ? balance.remaining_days : (leaveType ? leaveType.days_per_year : "");
+}
+
+function renderHrSetup(data) {
+  hrSetup = data;
+  const employeeSelect = $("hr-employee"), previousEmployee = employeeSelect.value;
+  employeeSelect.innerHTML = "";
+  const employeePlaceholder = document.createElement("option");
+  employeePlaceholder.value = "";
+  employeePlaceholder.textContent = data.employees.length ? "Choose an employee" : "No employees found";
+  employeePlaceholder.disabled = true;
+  employeeSelect.appendChild(employeePlaceholder);
+  data.employees.forEach(employee => {
+    const option = document.createElement("option");
+    option.value = employee.id;
+    option.textContent = employee.name + " (" + employee.email + ")";
+    employeeSelect.appendChild(option);
+  });
+  if (data.employees.some(x => x.id === previousEmployee)) employeeSelect.value = previousEmployee;
+  else if (data.employees.length) employeeSelect.value = data.employees[0].id;
+
+  const typeSelect = $("hr-balance-type"), previousType = typeSelect.value;
+  typeSelect.innerHTML = "";
+  const typePlaceholder = document.createElement("option");
+  typePlaceholder.value = "";
+  typePlaceholder.textContent = data.leave_types.length ? "Choose a leave type" : "Create a leave type first";
+  typePlaceholder.disabled = true;
+  typeSelect.appendChild(typePlaceholder);
+  data.leave_types.forEach(leaveType => {
+    const option = document.createElement("option");
+    option.value = leaveType.id;
+    option.textContent = leaveType.name;
+    typeSelect.appendChild(option);
+  });
+  if (data.leave_types.some(x => x.id === previousType)) typeSelect.value = previousType;
+  else if (data.leave_types.length) typeSelect.value = data.leave_types[0].id;
+  $("hr-balance-submit").disabled = !data.employees.length || !data.leave_types.length;
+  updateHrBalanceValue();
+
+  const typeRows = $("hr-types"); typeRows.innerHTML = "";
+  if (!data.leave_types.length) {
+    typeRows.innerHTML = '<tr><td class="empty-row" colspan="3">No leave types configured.</td></tr>';
+  }
+  data.leave_types.forEach(leaveType => {
+    const row = document.createElement("tr");
+    row.append(td(leaveType.name), td(leaveType.days_per_year));
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    const edit = document.createElement("button");
+    edit.className = "btn ghost small"; edit.type = "button"; edit.textContent = "Edit";
+    edit.onclick = () => {
+      $("hr-type-id").value = leaveType.id;
+      $("hr-type-name").value = leaveType.name;
+      $("hr-type-days").value = leaveType.days_per_year;
+      $("hr-type-submit").textContent = "Update leave type";
+      $("hr-type-cancel").classList.remove("hidden");
+      $("hr-type-name").focus();
+    };
+    actions.appendChild(edit); row.appendChild(actions); typeRows.appendChild(row);
+  });
+
+  const userNames = new Map(data.employees.map(x => [x.id, x.name]));
+  const typeNames = new Map(data.leave_types.map(x => [x.id, x.name]));
+  const balanceRows = $("hr-balances"); balanceRows.innerHTML = "";
+  if (!data.balances.length) {
+    balanceRows.innerHTML = '<tr><td class="empty-row" colspan="4">No employee balances set up yet.</td></tr>';
+  }
+  data.balances.forEach(balance => {
+    const row = document.createElement("tr");
+    row.append(
+      td(userNames.get(balance.user_id) || "Employee"),
+      td(typeNames.get(balance.leave_type_id) || "Leave type"),
+      td(balance.remaining_days)
+    );
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    const edit = document.createElement("button");
+    edit.className = "btn ghost small"; edit.type = "button"; edit.textContent = "Set";
+    edit.onclick = () => {
+      employeeSelect.value = balance.user_id;
+      typeSelect.value = balance.leave_type_id;
+      $("hr-balance-days").value = balance.remaining_days;
+      $("hr-balance-days").focus();
+    };
+    actions.appendChild(edit); row.appendChild(actions); balanceRows.appendChild(row);
+  });
+}
+
+async function loadHrSetup() {
+  say($("hr-type-note"), "");
+  say($("hr-balance-note"), "");
+  try { renderHrSetup(await http(API.leaveAdminSetup)); }
+  catch (e) {
+    say($("hr-type-note"), e.message, "error");
+    say($("hr-balance-note"), e.message, "error");
+  }
+}
+
+$("hr-type-cancel").addEventListener("click", resetHrTypeForm);
+$("hr-employee").addEventListener("change", updateHrBalanceValue);
+$("hr-balance-type").addEventListener("change", updateHrBalanceValue);
+
+$("hr-user-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const email = $("hr-user-email").value.trim();
+  const password = $("hr-user-password").value;
+  const role = $("hr-user-role").value;
+  if (!email || password.length < 8 || password.length > 128) {
+    say($("hr-user-note"), "Enter a valid email and a password between 8 and 128 characters.", "error");
+    return;
+  }
+
+  $("hr-user-submit").disabled = true;
+  try {
+    const user = await http(API.users, { method: "POST", json: { email, password, role } });
+    $("hr-user-form").reset();
+    await loadHrSetup();
+    say($("hr-user-note"), "Created " + user.email + ".", "ok");
+  } catch (e) { say($("hr-user-note"), e.message, "error"); }
+  finally { $("hr-user-submit").disabled = false; }
+});
+
+$("hr-type-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const id = $("hr-type-id").value;
+  const name = $("hr-type-name").value.trim();
+  const daysValue = $("hr-type-days").value.trim();
+  const daysPerYear = Number(daysValue);
+  if (!name || !daysValue || !Number.isInteger(daysPerYear) || daysPerYear < 0) {
+    say($("hr-type-note"), "Enter a leave type name and a valid annual day allowance.", "error");
+    return;
+  }
+
+  $("hr-type-submit").disabled = true;
+  try {
+    await http(id ? API.leaveAdminTypePath(id) : API.leaveAdminTypes, {
+      method: id ? "PATCH" : "POST",
+      json: { name, days_per_year: daysPerYear }
+    });
+    resetHrTypeForm();
+    await loadHrSetup();
+    say($("hr-type-note"), id ? "Leave type updated." : "Leave type created.", "ok");
+  } catch (e) { say($("hr-type-note"), e.message, "error"); }
+  finally { $("hr-type-submit").disabled = false; }
+});
+
+$("hr-balance-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const userId = $("hr-employee").value;
+  const leaveTypeId = $("hr-balance-type").value;
+  const daysValue = $("hr-balance-days").value.trim();
+  const remainingDays = Number(daysValue);
+  if (!userId || !leaveTypeId || !daysValue || !Number.isInteger(remainingDays) || remainingDays < 0) {
+    say($("hr-balance-note"), "Choose an employee and leave type, then enter a valid remaining balance.", "error");
+    return;
+  }
+
+  $("hr-balance-submit").disabled = true;
+  try {
+    await http(API.leaveAdminBalances, {
+      method: "PUT",
+      json: { user_id: userId, leave_type_id: leaveTypeId, remaining_days: remainingDays }
+    });
+    await loadHrSetup();
+    say($("hr-balance-note"), "Employee leave balance updated.", "ok");
+  } catch (e) { say($("hr-balance-note"), e.message, "error"); }
+  finally { $("hr-balance-submit").disabled = false; }
+});
+
+/* ------------------------------ approvals ------------------------------ */
+function setBadge(n) {
+  const b = $("nav-approvals"); if (!b) return;
+  const old = b.querySelector(".badge"); if (old) old.remove();
+  if (n > 0) { const s = document.createElement("span"); s.className = "badge"; s.textContent = n; b.appendChild(s); }
+}
+async function refreshBadge() { try { setBadge((await http(API.leavePending)).length); } catch (e) { /* badge is optional */ } }
+
+async function loadApprovals() {
+  say($("approvals-note"), "");
+  try {
+    const rows = await http(API.leavePending);
+    setBadge(rows.length);
+    const body = $("pending"); body.innerHTML = "";
+    if (!rows.length) { body.innerHTML = '<tr><td class="empty-row" colspan="5">Nothing is waiting for you.</td></tr>'; return; }
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.append(td(r.employee_name), td(fmtRange(r.start_date, r.end_date)), td(r.days), td(r.reason || "No reason given", r.reason ? "" : "muted"));
+      const act = document.createElement("td"); act.className = "actions";
+      const ok = document.createElement("button"); ok.className = "btn approve small"; ok.type = "button"; ok.textContent = "Approve";
+      const no = document.createElement("button"); no.className = "btn decline small"; no.type = "button"; no.textContent = "Decline";
+      ok.onclick = () => decide(r, true); no.onclick = () => decide(r, false);
+      act.append(ok, no); tr.appendChild(act); body.appendChild(tr);
+    });
+  } catch (e) { say($("approvals-note"), e.message, "error"); }
+}
+async function decide(r, approve) {
+  let reason = null;
+  if (!approve) {
+    const res = await ask({ title: "Decline " + r.employee_name + "'s request?", text: fmtRange(r.start_date, r.end_date) + ". The days return to their balance.", confirmLabel: "Decline request", needReason: true });
+    if (!res.ok) return;
+    reason = res.reason;
+  }
+  try {
+    await http(API.decidePath(r.id), { method: "POST", json: { approve, reason } });
+    say($("approvals-note"), (approve ? "Approved " : "Declined ") + r.employee_name + "'s request.", "ok");
+    loadApprovals();
+  } catch (e) { say($("approvals-note"), e.message, "error"); loadApprovals(); }
+}
+
+/* ------------------------------ documents ------------------------------ */
+async function loadDocs() {
+  try {
+    const d = await http(API.documents);
+    const items = Array.isArray(d) ? d : (d.documents || d.items || []);
+    $("doc-list").innerHTML = "";
+    if (!items.length) { $("doc-list").innerHTML = "<li>No documents yet.</li>"; return; }
+    items.forEach(x => {
+      const li = document.createElement("li");
+      li.textContent = typeof x === "string" ? x : (x.filename || x.name || x.title || x.id);
+      $("doc-list").appendChild(li);
+    });
+  } catch (e) { say($("doc-note"), e.message, "error"); }
+}
+$("upload").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) { say($("doc-note"), "Choose a file first."); return; }
+  const fd = new FormData(); fd.append("file", f);
+  $("upload").disabled = true; say($("doc-note"), "Uploading " + f.name + "...");
+  try { await http(API.documents, { method: "POST", formData: fd }); say($("doc-note"), f.name + " uploaded.", "ok"); $("file").value = ""; loadDocs(); }
+  catch (e) { say($("doc-note"), e.message, "error"); }
+  finally { $("upload").disabled = false; }
+};
+
+/* ------------------------------ start ------------------------------ */
+(async function init() {
+  if (store.token) { try { await enter(); return; } catch (e) { store.token = null; } }
+  show("auth");
+})();
+</script>
+</body>
+</html>
