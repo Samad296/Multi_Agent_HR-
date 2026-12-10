@@ -1,4 +1,5 @@
-fastapi
+
+fastapi[standard]
 uvicorn[standard]
 sqlalchemy[asyncio]
 asyncpg
